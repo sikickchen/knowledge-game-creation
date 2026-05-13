@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>我怎么用 AI 做出 AI 基础知识库</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700;900&family=JetBrains+Mono:wght@300;400;600&display=swap" rel="stylesheet">
+    <style>
+        * { font-family: 'Noto Sans SC', sans-serif; }
+        body {
+            background: #050508;
+            color: #e0e0e0;
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* 扫描线 */
+        .scanlines {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: linear-gradient(to bottom, rgba(255,255,255,0) 50%, rgba(0,0,0,0.15) 50%);
+            background-size: 100% 4px;
+            pointer-events: none; z-index: 9999; opacity: 0.25;
+        }
+
+        /* 网格背景 */
+        .grid-bg {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background-image: 
+                linear-gradient(rgba(0, 212, 255, 0.04) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 212, 255, 0.04) 1px, transparent 1px);
+            background-size: 60px 60px;
+            pointer-events: none; z-index: 0;
+        }
+
+        /* 粒子 */
+        .particle {
+            position: fixed; width: 3px; height: 3px;
+            background: #00d4ff; border-radius: 50%;
+            pointer-events: none;
+            box-shadow: 0 0 8px #00d4ff;
+            animation: float-up linear infinite;
+        }
+        @keyframes float-up {
+            0% { transform: translateY(100vh) translateX(0); opacity: 0; }
+            10% { opacity: 0.8; }
+            90% { opacity: 0.8; }
+            100% { transform: translateY(-10vh) translateX(40px); opacity: 0; }
+        }
+
+        /* ===== 视觉节拍器：底部脉冲条 ===== */
+        .beat-bar {
+            position: fixed; bottom: 0; left: 0; width: 100%; height: 3px;
+            background: linear-gradient(90deg, transparent, #00d4ff, #a855f7, #ff0080, transparent);
+            background-size: 200% 100%;
+            animation: beat-flow 3s ease-in-out infinite;
+            z-index: 100; opacity: 0.7;
+        }
+        @keyframes beat-flow {
+            0%, 100% { background-position: 0% 50%; opacity: 0.3; }
+            50% { background-position: 100% 50%; opacity: 0.9; }
+        }
+
+        .scroll-indicator {
+            position: fixed; right: 10px; top: 50%;
+            transform: translateY(-50%);
+            width: 3px; height: 120px;
+            background: rgba(255,255,255,0.08);
+            border-radius: 3px; z-index: 50;
+        }
+        .scroll-indicator-fill {
+            width: 100%; border-radius: 3px;
+            background: linear-gradient(to bottom, #00d4ff, #a855f7);
+            transition: height 0.3s;
+        }
+        /* ==================== */
+
+        /* 故障标题 */
+        .glitch {
+            position: relative;
+            animation: glitch-skew 4s infinite;
+        }
+        .glitch::before, .glitch::after {
+            content: attr(data-text);
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+        }
+        .glitch::before {
+            color: #00d4ff;
+            clip-path: polygon(0 0, 100% 0, 100% 35%, 0 35%);
+            animation: glitch-anim-1 2.5s infinite;
+        }
+        .glitch::after {
+            color: #ff0080;
+            clip-path: polygon(0 65%, 100% 65%, 100% 100%, 0 100%);
+            animation: glitch-anim-2 2.5s infinite;
+        }
+        @keyframes glitch-skew {
+            0%, 100% { transform: skew(0deg); }
+            20% { transform: skew(-1deg); }
+            40% { transform: skew(1deg); }
+        }
+        @keyframes glitch-anim-1 {
+            0%, 100% { transform: translateX(0); }
+            20% { transform: translateX(-2px); }
+            40% { transform: translateX(2px); }
+        }
+        @keyframes glitch-anim-2 {
+            0%, 100% { transform: translateX(0); }
+            20% { transform: translateX(2px); }
+            40% { transform: translateX(-2px); }
+        }
+
+        /* 迭代轮次标签 */
+        .cycle-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 20px;
+            border-radius: 9999px;
+            font-size: 0.85rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            border: 1px solid;
+            backdrop-filter: blur(10px);
+        }
+
+        /* 对话气泡 - 用户 */
+        .chat-user {
+            background: linear-gradient(135deg, rgba(255, 0, 128, 0.08), rgba(255, 0, 128, 0.03));
+            border: 1px solid rgba(255, 0, 128, 0.25);
+            border-radius: 16px;
+            position: relative;
+            transition: all 0.4s;
+        }
+        .chat-user:hover {
+            border-color: rgba(255, 0, 128, 0.5);
+            box-shadow: 0 0 30px rgba(255, 0, 128, 0.1);
+        }
+        .chat-user::before {
+            content: "我的想法";
+            position: absolute; top: -10px; left: 16px;
+            background: #050508; color: #ff0080;
+            font-size: 0.65rem; font-family: 'JetBrains Mono', monospace;
+            padding: 0 8px; letter-spacing: 0.05em;
+        }
+
+        /* 对话气泡 - AI */
+        .chat-ai {
+            background: linear-gradient(135deg, rgba(0, 212, 255, 0.08), rgba(0, 212, 255, 0.03));
+            border: 1px solid rgba(0, 212, 255, 0.25);
+            border-radius: 16px;
+            position: relative;
+            transition: all 0.4s;
+        }
+        .chat-ai:hover {
+            border-color: rgba(0, 212, 255, 0.5);
+            box-shadow: 0 0 30px rgba(0, 212, 255, 0.1);
+        }
+        .chat-ai::before {
+            content: "AI 的回应";
+            position: absolute; top: -10px; left: 16px;
+            background: #050508; color: #00d4ff;
+            font-size: 0.65rem; font-family: 'JetBrains Mono', monospace;
+            padding: 0 8px; letter-spacing: 0.05em;
+        }
+
+        /* 时间轴 */
+        .timeline-line {
+            position: absolute; left: 50%; transform: translateX(-50%);
+            width: 2px; height: 100%;
+            background: linear-gradient(to bottom, rgba(0,212,255,0.3), rgba(168,85,247,0.5), rgba(255,0,128,0.3));
+        }
+        .timeline-progress {
+            position: absolute; left: 50%; transform: translateX(-50%);
+            width: 2px;
+            background: linear-gradient(to bottom, #00d4ff, #a855f7, #ff0080);
+            transition: height 0.5s ease;
+            top: 0; border-radius: 1px;
+        }
+        .timeline-dot {
+            position: absolute; left: 50%; transform: translateX(-50%);
+            width: 20px; height: 20px;
+            background: #0a0a12; border: 3px solid #00d4ff;
+            border-radius: 50%; z-index: 15;
+            box-shadow: 0 0 0 4px rgba(0, 212, 255, 0.2);
+            transition: all 0.3s;
+        }
+        .timeline-dot.active {
+            background: #00d4ff;
+            box-shadow: 0 0 20px rgba(0, 212, 255, 0.6);
+            transform: translateX(-50%) scale(1.3);
+        }
+        .timeline-dot::after {
+            content: "";
+            position: absolute; inset: -8px;
+            border-radius: 50%;
+            border: 2px solid rgba(0, 212, 255, 0.2);
+            animation: dot-pulse 2s ease-out infinite;
+        }
+        @keyframes dot-pulse {
+            0% { transform: scale(1); opacity: 1; }
+            100% { transform: scale(2); opacity: 0; }
+        }
+
+        /* 卡片入场 */
+        .story-card {
+            opacity: 0;
+            transform: translateY(40px);
+            transition: all 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .story-card.visible {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        /* 数据高亮 */
+        .highlight-num {
+            font-size: 2.5rem; font-weight: 900;
+            background: linear-gradient(135deg, #00d4ff, #a855f7);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            line-height: 1;
+        }
+
+        /* 响应式 */
+        @media (max-width: 768px) {
+            .timeline-line, .timeline-progress, .timeline-dot { left: 20px !important; }
+            .phase-left { margin-right: 0 !important; margin-left: 48px !important; }
+            .phase-right { margin-left: 48px !important; margin-right: 0 !important; }
+            .glitch { font-size: 2.5rem !important; }
+        }
+
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(0, 212, 255, 0.3); border-radius: 3px; }
+    </style>
+<base target="_blank">
+</head>
+<body>
+    <!-- 视觉效果层 -->
+    <div class="scanlines"></div>
+    <div class="grid-bg"></div>
+    <div id="particles"></div>
+
+    <!-- 视觉节拍器：底部脉冲条 -->
+    <div class="beat-bar"></div>
+    <div class="scroll-indicator">
+        <div class="scroll-indicator-fill" id="scroll-fill" style="height: 0%"></div>
+    </div>
+
+    <!-- 主内容 -->
+    <div class="relative z-10 max-w-4xl mx-auto px-4 md:px-6">
+
+        <!-- 头部 -->
+        <header class="text-center pt-20 pb-12">
+            <h1 class="text-4xl md:text-6xl font-black mb-4 glitch" data-text="我怎么用 AI 做出 AI 基础知识库">
+                <span class="text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-purple-400 to-pink-500">
+                    我怎么用 AI 做出 AI 基础知识库
+                </span>
+            </h1>
+            <p class="text-lg text-gray-400 max-w-xl mx-auto leading-relaxed">
+                一个人 + AI，零成本，三轮迭代，做出一个 113 题的可玩知识库
+            </p>
+
+            <div class="flex justify-center gap-8 mt-10 flex-wrap">
+                <div class="text-center">
+                    <div class="highlight-num" id="num-questions">0</div>
+                    <div class="text-xs text-gray-500 mt-1">题目总数</div>
+                </div>
+                <div class="text-center">
+                    <div class="highlight-num" id="num-cycles">0</div>
+                    <div class="text-xs text-gray-500 mt-1">迭代轮次</div>
+                </div>
+                <div class="text-center">
+                    <div class="highlight-num" id="num-cost">0</div>
+                    <div class="text-xs text-gray-500 mt-1">开发成本</div>
+                </div>
+            </div>
+        </header>
+
+        <!-- 时间轴 -->
+        <div class="relative pb-20" id="timeline">
+            <div class="timeline-line"></div>
+            <div class="timeline-progress" id="progress-line" style="height: 0%"></div>
+
+            <!-- ===== 第一轮迭代：验证想法 ===== -->
+            <div class="story-card relative mb-8" data-phase="1">
+                <div class="text-center mb-6">
+                    <span class="cycle-badge bg-cyan-500/10 border-cyan-500/30 text-cyan-400">
+                        <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+                        第一轮迭代：验证想法
+                    </span>
+                </div>
+                <div class="timeline-dot" style="top: 60px;"></div>
+                <div class="phase-left md:mr-[52%]">
+                    <div class="chat-user p-6 mb-4">
+                        <p class="text-sm text-gray-200 leading-relaxed mt-2">
+                            我想做一个<strong class="text-pink-300">多模态学习知识库</strong>，以小游戏形式随机抽查基础概念。要有几种玩法，比如看定义选概念、看缩写猜全称，最好还能计分和连胜。
+                        </p>
+                    </div>
+                    <div class="chat-ai p-6">
+                        <p class="text-sm text-gray-200 leading-relaxed mt-2">
+                            收到。我为你构建一个单文件 HTML 应用，包含四种玩法模式。内置 15 个核心概念，带计分、连胜、提示系统。
+                        </p>
+                        <div class="mt-4 flex gap-2 flex-wrap">
+                            <span class="text-xs px-3 py-1 rounded-full bg-purple-500/10 text-purple-400 border border-purple-500/20">15 题起步</span>
+                            <span class="text-xs px-3 py-1 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">4 种玩法</span>
+                            <span class="text-xs px-3 py-1 rounded-full bg-pink-500/10 text-pink-400 border border-pink-500/20">计分系统</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===== 第一轮：动手扩展 ===== -->
+            <div class="story-card relative mb-8" data-phase="2">
+                <div class="timeline-dot" style="top: 24px;"></div>
+                <div class="phase-right md:ml-[52%]">
+                    <div class="chat-user p-6 mb-4">
+                        <p class="text-sm text-gray-200 leading-relaxed mt-2">
+                            15 题根本不够用，我想<strong class="text-pink-300">批量添加</strong>更多题目。另外，能不能配套一些<strong class="text-pink-300">综述论文</strong>？这样答完题可以按图索骥深入学习。
+                        </p>
+                    </div>
+                    <div class="chat-ai p-6">
+                        <p class="text-sm text-gray-200 leading-relaxed mt-2">
+                            扩展至 50 题，涵盖视觉-语言模型、高效微调、鲁棒性等方向。同时整理 6 大类权威综述论文清单，与题目一一对应。
+                        </p>
+                        <div class="mt-3 grid grid-cols-3 gap-2">
+                            <div class="bg-white/5 rounded-lg p-2 text-center border border-white/5">
+                                <div class="text-xs text-purple-400 font-mono">TPAMI</div>
+                                <div class="text-[10px] text-gray-500">视觉-语言</div>
+                            </div>
+                            <div class="bg-white/5 rounded-lg p-2 text-center border border-white/5">
+                                <div class="text-xs text-cyan-400 font-mono">CVPR</div>
+                                <div class="text-[10px] text-gray-500">高效微调</div>
+                            </div>
+                            <div class="bg-white/5 rounded-lg p-2 text-center border border-white/5">
+                                <div class="text-xs text-pink-400 font-mono">ACM</div>
+                                <div class="text-[10px] text-gray-500">多模态综述</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===== 第一轮：反馈踩坑 ===== -->
+            <div class="story-card relative mb-8" data-phase="3">
+                <div class="timeline-dot" style="top: 24px;"></div>
+                <div class="phase-left md:mr-[52%]">
+                    <div class="chat-user p-6 mb-4">
+                        <p class="text-sm text-gray-200 leading-relaxed mt-2">
+                            我想把这个<strong class="text-pink-300">分享给同事</strong>，还要能在手机上玩。听说 GitHub Pages 可以免费部署？但我不知道怎么操作……
+                        </p>
+                    </div>
+                    <div class="chat-ai p-6">
+                        <p class="text-sm text-gray-200 leading-relaxed mt-2">
+                            指导你通过 GitHub Pages 部署。但上线后我们发现几个典型问题：
+                        </p>
+                        <div class="mt-3 space-y-2">
+                            <div class="flex items-start gap-3 bg-red-500/5 border border-red-500/10 rounded-lg p-3">
+                                <span class="text-red-400 font-mono text-xs mt-0.5">✗</span>
+                                <div class="text-xs text-gray-400">
+                                    <div class="text-red-300 font-medium">代码截断</div>
+                                    <div>GitHub 编辑器有字符限制，按钮事件丢失</div>
+                                </div>
+                            </div>
+                            <div class="flex items-start gap-3 bg-red-500/5 border border-red-500/10 rounded-lg p-3">
+                                <span class="text-red-400 font-mono text-xs mt-0.5">✗</span>
+                                <div class="text-xs text-gray-400">
+                                    <div class="text-red-300 font-medium">数组越界</div>
+                                    <div>答完第一题就卡住</div>
+                                </div>
+                            </div>
+                            <div class="flex items-start gap-3 bg-yellow-500/5 border border-yellow-500/10 rounded-lg p-3">
+                                <span class="text-yellow-400 font-mono text-xs mt-0.5">⚠</span>
+                                <div class="text-xs text-gray-400">
+                                    <div class="text-yellow-300 font-medium">缓存地狱</div>
+                                    <div>修改了文件但网页不更新 → Ctrl+F5 清缓存</div>
+                                </div>
+                            </div>
+                            <div class="flex items-start gap-3 bg-green-500/5 border border-green-500/10 rounded-lg p-3">
+                                <span class="text-green-400 font-mono text-xs mt-0.5">✓</span>
+                                <div class="text-xs text-gray-300">
+                                    <div class="text-green-300 font-medium">部署成功！</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===== 第二轮迭代：深化产品 ===== -->
+            <div class="story-card relative mb-8" data-phase="4">
+                <div class="text-center mb-6">
+                    <span class="cycle-badge bg-purple-500/10 border-purple-500/30 text-purple-400">
+                        <span class="w-2 h-2 rounded-full bg-purple-400"></span>
+                        第二轮迭代：深化产品
+                    </span>
+                </div>
+                <div class="timeline-dot" style="top: 60px;"></div>
+                <div class="phase-right md:ml-[52%]">
+                    <div class="chat-user p-6 mb-4">
+                        <p class="text-sm text-gray-200 leading-relaxed mt-2">
+                            我找到了一篇世界模型的综述，能不能增加<strong class="text-pink-300">视频理解</strong>和<strong class="text-pink-300">世界模型</strong>专题？另外再加个<strong class="text-pink-300">语音音频</strong>板块吧，还有知识概览页面。
+                        </p>
+                    </div>
+                    <div class="chat-ai p-6">
+                        <p class="text-sm text-gray-200 leading-relaxed mt-2">
+                            分两次迭代完成。第一次扩展到 68 题（视频 + 世界模型），第二次扩展到 83 题（语音音频 + 知识概览页面）。
+                        </p>
+                        <div class="mt-4 grid grid-cols-1 gap-3">
+                            <div class="bg-gradient-to-r from-pink-500/10 to-transparent border border-pink-500/20 rounded-lg p-3 flex items-center gap-3">
+                                <span class="text-xl">🎬</span>
+                                <div>
+                                    <div class="font-bold text-sm text-pink-300">视频理解</div>
+                                    <div class="text-xs text-gray-500">TimeSformer · VideoMAE · Sora · SlowFast</div>
+                                </div>
+                            </div>
+                            <div class="bg-gradient-to-r from-orange-500/10 to-transparent border border-orange-500/20 rounded-lg p-3 flex items-center gap-3">
+                                <span class="text-xl">🌍</span>
+                                <div>
+                                    <div class="font-bold text-sm text-orange-300">世界模型</div>
+                                    <div class="text-xs text-gray-500">JEPA · V-JEPA · I-JEPA · 具身智能</div>
+                                </div>
+                            </div>
+                            <div class="bg-gradient-to-r from-green-500/10 to-transparent border border-green-500/20 rounded-lg p-3 flex items-center gap-3">
+                                <span class="text-xl">🎵</span>
+                                <div>
+                                    <div class="font-bold text-sm text-green-300">语音音频</div>
+                                    <div class="text-xs text-gray-500">ASR · TTS · Whisper · 声纹识别 · 语音克隆</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-3 text-center">
+                            <span class="inline-block bg-cyan-500/10 border border-cyan-500/20 rounded-full px-4 py-1 text-xs text-cyan-400 font-mono">
+                                总题量：83 题 · 分类：5 个
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===== 第二轮：反馈打磨 ===== -->
+            <div class="story-card relative mb-8" data-phase="5">
+                <div class="timeline-dot" style="top: 24px;"></div>
+                <div class="phase-left md:mr-[52%]">
+                    <div class="chat-user p-6 mb-4">
+                        <p class="text-sm text-gray-200 leading-relaxed mt-2">
+                            我试玩了一下，有几个<strong class="text-pink-300">体验问题</strong>要修。缩写解密答案显示"GQA"，感觉像循环定义；概念关联题型那个提示没意义；知识概览要直接呈现全部卡片；搜索功能失效了……
+                        </p>
+                    </div>
+                    <div class="chat-ai p-6">
+                        <p class="text-sm text-gray-200 leading-relaxed mt-2">
+                            逐条修复。这是迭代最密集的阶段，你的反馈非常具体，我直接改代码：
+                        </p>
+                        <div class="mt-3 space-y-2 text-xs">
+                            <div class="flex items-center gap-2 bg-white/5 rounded p-2">
+                                <span class="text-green-400">✓</span>
+                                <span class="text-gray-400 line-through">缩写显示 acronym</span>
+                                <span class="text-cyan-400">→ 显示完整英文 + 中文</span>
+                            </div>
+                            <div class="flex items-center gap-2 bg-white/5 rounded p-2">
+                                <span class="text-green-400">✓</span>
+                                <span class="text-gray-400 line-through">概念关联题型</span>
+                                <span class="text-cyan-400">→ 已移除</span>
+                            </div>
+                            <div class="flex items-center gap-2 bg-white/5 rounded p-2">
+                                <span class="text-green-400">✓</span>
+                                <span class="text-gray-400 line-through">搜索 onchange</span>
+                                <span class="text-cyan-400">→ onkeyup 实时过滤</span>
+                            </div>
+                            <div class="flex items-center gap-2 bg-white/5 rounded p-2">
+                                <span class="text-green-400">✓</span>
+                                <span class="text-gray-400 line-through">概览需点击加载</span>
+                                <span class="text-cyan-400">→ 默认渲染全部</span>
+                            </div>
+                            <div class="flex items-center gap-2 bg-white/5 rounded p-2">
+                                <span class="text-green-400">✓</span>
+                                <span class="text-gray-300">署名已添加：出品人 - Siki（由 Kimi 辅助完成）</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===== 第二轮：改进定型 ===== -->
+            <div class="story-card relative mb-8" data-phase="6">
+                <div class="timeline-dot" style="top: 24px;"></div>
+                <div class="phase-right md:ml-[52%]">
+                    <div class="chat-user p-6 mb-4">
+                        <p class="text-sm text-gray-200 leading-relaxed mt-2">
+                            现在版本很稳定了，总结一下我们的<strong class="text-pink-300">协作流程</strong>吧，我想整理出来分享给大家。
+                        </p>
+                    </div>
+                    <div class="chat-ai p-6">
+                        <p class="text-sm text-gray-200 leading-relaxed mt-2">
+                            当前成品形态：
+                        </p>
+                        <div class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div class="bg-gradient-to-br from-purple-500/10 to-transparent border border-purple-500/20 rounded-xl p-4">
+                                <div class="text-2xl mb-2">📚</div>
+                                <div class="font-bold text-purple-300 mb-1">知识概览模式</div>
+                                <div class="text-xs text-gray-500 space-y-0.5">
+                                    <div>· 83 张卡片直接铺满</div>
+                                    <div>· 5 大分类筛选</div>
+                                    <div>· 3 级难度过滤</div>
+                                    <div>· 实时关键词搜索</div>
+                                    <div>· 点击弹出完整解析</div>
+                                </div>
+                            </div>
+                            <div class="bg-gradient-to-br from-cyan-500/10 to-transparent border border-cyan-500/20 rounded-xl p-4">
+                                <div class="text-2xl mb-2">🎮</div>
+                                <div class="font-bold text-cyan-300 mb-1">游戏挑战模式</div>
+                                <div class="text-xs text-gray-500 space-y-0.5">
+                                    <div>· 定义理解题型</div>
+                                    <div>· 缩写解密题型</div>
+                                    <div>· 计分 + 连胜机制</div>
+                                    <div>· 提示系统 (-3分)</div>
+                                    <div>· 答完显示知识卡片</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===== 第三轮迭代：功能升级 ===== -->
+            <div class="story-card relative mb-8" data-phase="7">
+                <div class="text-center mb-6">
+                    <span class="cycle-badge bg-pink-500/10 border-pink-500/30 text-pink-400">
+                        <span class="w-2 h-2 rounded-full bg-pink-400"></span>
+                        第三轮迭代：功能升级
+                    </span>
+                </div>
+                <div class="timeline-dot" style="top: 60px; border-color: #ff0080; box-shadow: 0 0 0 4px rgba(255, 0, 128, 0.3), 0 0 20px rgba(255, 0, 128, 0.4);"></div>
+                <div class="phase-left md:mr-[52%]">
+                    <div class="chat-user p-6 mb-4 border-pink-500/40">
+                        <p class="text-sm text-gray-200 leading-relaxed mt-2">
+                            现在我要在<strong class="text-pink-300">保留原代码和功能</strong>的基础上，增加两个大功能：
+                        </p>
+                        <ol class="mt-2 space-y-1 text-sm text-gray-300 list-decimal list-inside">
+                            <li><strong class="text-pink-400">错题本</strong>：做错过的题单独集成，错得越多排行越上面</li>
+                            <li><strong class="text-cyan-400">AI Infra 知识</strong>：基于这个文档扩展基础设施题目</li>
+                        </ol>
+                        <p class="text-sm text-gray-500 mt-2 italic">
+                            "以下是原代码：[粘贴 83 题完整 HTML 代码...]"
+                        </p>
+                    </div>
+                    <div class="chat-ai p-6 border-cyan-500/40">
+                        <p class="text-sm text-gray-200 leading-relaxed mt-2">
+                            分析 Infra 文档，提炼 30 个核心概念，构建错题本系统。完整保留原有 83 题逻辑，增量开发：
+                        </p>
+                        <div class="mt-4 space-y-3">
+                            <div class="bg-pink-500/5 border border-pink-500/15 rounded-lg p-3">
+                                <div class="flex items-center gap-2 mb-2">
+                                    <span class="text-pink-400 text-lg">📚</span>
+                                    <span class="font-bold text-pink-300 text-sm">错题本系统</span>
+                                </div>
+                                <div class="text-xs text-gray-400 space-y-1">
+                                    <div>· 自动记录答错 / 跳过的题目</div>
+                                    <div>· 按错误次数降序排列</div>
+                                    <div>· 专项练习模式 + 掌握度进度条</div>
+                                    <div>· JSON 导入导出（跨设备同步）</div>
+                                </div>
+                            </div>
+                            <div class="bg-cyan-500/5 border border-cyan-500/15 rounded-lg p-3">
+                                <div class="flex items-center gap-2 mb-2">
+                                    <span class="text-cyan-400 text-lg">⚙️</span>
+                                    <span class="font-bold text-cyan-300 text-sm">AI Infra 专题（新增 30 题）</span>
+                                </div>
+                                <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+                                    <div class="bg-black/30 rounded p-2 text-center text-cyan-400 border border-white/5">Scaling Law</div>
+                                    <div class="bg-black/30 rounded p-2 text-center text-cyan-400 border border-white/5">数据并行</div>
+                                    <div class="bg-black/30 rounded p-2 text-center text-cyan-400 border border-white/5">ZeRO</div>
+                                    <div class="bg-black/30 rounded p-2 text-center text-cyan-400 border border-white/5">FlashAttention</div>
+                                    <div class="bg-black/30 rounded p-2 text-center text-cyan-400 border border-white/5">KV Cache</div>
+                                    <div class="bg-black/30 rounded p-2 text-center text-cyan-400 border border-white/5">PageAttention</div>
+                                    <div class="bg-black/30 rounded p-2 text-center text-cyan-400 border border-white/5">投机采样</div>
+                                    <div class="bg-black/30 rounded p-2 text-center text-cyan-400 border border-white/5">GPTQ/AWQ</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mt-4 bg-black/40 border border-green-500/20 rounded-lg p-3 font-mono text-xs">
+                            <div class="text-green-400">> 构建成功</div>
+                            <div class="text-cyan-400">> 总题量：113 题（原 83 + 新增 30）</div>
+                            <div class="text-purple-400">> 分类：6 个（新增 AI Infra）</div>
+                            <div class="text-pink-400">> 错题本：已启用</div>
+                            <div class="text-yellow-400">> 部署：GitHub Pages 已更新</div>
+                            <div class="text-gray-500">> 备份：v1.0.html（83 题原版保留）</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- 最终成果 -->
+        <div class="story-card mb-20">
+            <div class="relative bg-gradient-to-br from-white/5 to-white/10 backdrop-blur-xl border border-white/10 rounded-2xl p-8 md:p-10"
+                 style="transform: perspective(1000px) rotateX(2deg); transition: transform 0.5s;"
+                 onmouseover="this.style.transform='perspective(1000px) rotateX(0deg)'"
+                 onmouseout="this.style.transform='perspective(1000px) rotateX(2deg)'">
+                <div class="text-center mb-8">
+                    <div class="text-4xl mb-3">🚀</div>
+                    <h2 class="text-3xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-purple-400 to-pink-400">
+                        项目最终形态
+                    </h2>
+                </div>
+
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+                    <div class="bg-black/40 border border-cyan-500/20 rounded-xl p-4 text-center">
+                        <div class="text-3xl font-bold text-cyan-400">113</div>
+                        <div class="text-xs text-gray-500 mt-1">总题目</div>
+                    </div>
+                    <div class="bg-black/40 border border-purple-500/20 rounded-xl p-4 text-center">
+                        <div class="text-3xl font-bold text-purple-400">6</div>
+                        <div class="text-xs text-gray-500 mt-1">知识分类</div>
+                    </div>
+                    <div class="bg-black/40 border border-pink-500/20 rounded-xl p-4 text-center">
+                        <div class="text-3xl font-bold text-pink-400">2</div>
+                        <div class="text-xs text-gray-500 mt-1">使用模式</div>
+                    </div>
+                    <div class="bg-black/40 border border-green-500/20 rounded-xl p-4 text-center">
+                        <div class="text-3xl font-bold text-green-400">¥0</div>
+                        <div class="text-xs text-gray-500 mt-1">开发成本</div>
+                    </div>
+                </div>
+
+                <div class="space-y-2 text-sm text-gray-400 mb-8 max-w-lg mx-auto">
+                    <div class="flex items-start gap-3">
+                        <span class="text-cyan-400 mt-0.5">▸</span>
+                        <span>单文件 HTML，零依赖，GitHub Pages 免费部署</span>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <span class="text-cyan-400 mt-0.5">▸</span>
+                        <span>手机、电脑、平板都能直接打开使用</span>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <span class="text-cyan-400 mt-0.5">▸</span>
+                        <span>错题本数据本地存储，支持导入导出备份</span>
+                    </div>
+                    <div class="flex items-start gap-3">
+                        <span class="text-cyan-400 mt-0.5">▸</span>
+                        <span>适合团队内部培训、面试准备、概念速查</span>
+                    </div>
+                </div>
+
+                <div class="flex justify-center">
+                    <a href="https://sikickchen47.github.io/multimodal-knowledge-game/" target="_blank"
+                       class="group relative inline-flex items-center gap-3 bg-gradient-to-r from-cyan-600 to-purple-600 text-white px-8 py-4 rounded-full font-bold text-lg overflow-hidden transition-all hover:scale-105 hover:shadow-2xl hover:shadow-cyan-500/30">
+                        <span class="relative z-10">🎮 启动最新版</span>
+                        <span class="relative z-10 text-cyan-200">→</span>
+                        <div class="absolute inset-0 bg-gradient-to-r from-purple-600 to-pink-600 opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                    </a>
+                </div>
+
+                <div class="mt-8 pt-6 border-t border-white/5 text-center">
+                    <p class="text-xs text-gray-600 font-mono">
+                        出品人：Siki · 协作开发：Kimi · 部署：GitHub Pages · 状态：在线
+                    </p>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- 底部 -->
+    <footer class="text-center pb-24 text-xs text-gray-700 font-mono">
+        <div>END OF STORY</div>
+        <div class="text-cyan-500/20 mt-1">_</div>
+    </footer>
+
+    <script>
+        // 粒子生成
+        const particlesContainer = document.getElementById('particles');
+        for (let i = 0; i < 35; i++) {
+            const p = document.createElement('div');
+            p.className = 'particle';
+            p.style.left = Math.random() * 100 + '%';
+            p.style.animationDelay = Math.random() * 20 + 's';
+            p.style.animationDuration = (12 + Math.random() * 15) + 's';
+            const colors = ['#00d4ff', '#a855f7', '#ff0080', '#00ff88'];
+            p.style.background = colors[Math.floor(Math.random() * colors.length)];
+            p.style.boxShadow = `0 0 8px ${p.style.background}`;
+            particlesContainer.appendChild(p);
+        }
+
+        // 数字增长动画
+        function animateNumber(id, target, duration = 2000) {
+            const el = document.getElementById(id);
+            let current = 0;
+            const increment = target / (duration / 16);
+            const timer = setInterval(() => {
+                current += increment;
+                if (current >= target) { current = target; clearInterval(timer); }
+                el.textContent = Math.floor(current);
+            }, 16);
+        }
+        setTimeout(() => {
+            animateNumber('num-questions', 113);
+            animateNumber('num-cycles', 3);
+            animateNumber('num-cost', 0);
+        }, 500);
+
+        // 滚动显示 + 进度条
+        const observer = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+                if (entry.isIntersecting) {
+                    entry.target.classList.add('visible');
+                    const dot = entry.target.querySelector('.timeline-dot');
+                    if (dot) dot.classList.add('active');
+                }
+            });
+        }, { threshold: 0.15 });
+
+        document.querySelectorAll('.story-card').forEach(el => observer.observe(el));
+
+        // 滚动进度
+        window.addEventListener('scroll', () => {
+            const scrollPercent = (window.scrollY / (document.body.scrollHeight - window.innerHeight)) * 100;
+            document.getElementById('scroll-fill').style.height = scrollPercent + '%';
+            document.getElementById('progress-line').style.height = scrollPercent + '%';
+        });
+    </script>
+</body>
+</html>
